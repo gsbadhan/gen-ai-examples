@@ -23,9 +23,10 @@ async def lifespan(app: FastAPI):
     )
     checkpointer, store = create_memory(pool=pool)
     checkpointer.setup()
+    # Checkpointer TTL: delete if idle > 1 hour OR older than 1 days
     policy = TTLPolicy(
         idle_ttl_seconds=3600,  # 1 hour of inactivity
-        hard_age_ttl_seconds=604800,  # 7-day absolute cap
+        hard_age_ttl_seconds=86400,  # 1-day absolute cap
     )
     sweeper = Sweeper(checkpointer, policy)
     app.state.sweeper = sweeper
@@ -72,4 +73,4 @@ async def chat(request: Request):
 
     print(f"response body={response}")
 
-    return {"response:{response}"}
+    return response
