@@ -1,9 +1,9 @@
 # Build agent with short-term and long-term memory using Postgres database.
 
 ## How to setup
-uv venv
-source .venv/bin/activate
-uv sync
+- uv venv
+- source .venv/bin/activate
+- uv sync
 
 ## How to run/up agent server
 uvicorn main:app --reload --host 0.0.0.0 --port 8001
