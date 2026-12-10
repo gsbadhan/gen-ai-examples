@@ -28,6 +28,7 @@ def build_agent(checkpointer, store):
         model="qwen2.5:latest",
         base_url="http://localhost:11434/v1",
         api_key="ollama",
+        temperature=0.1,
     )
     agent = create_agent(
         model=model,
