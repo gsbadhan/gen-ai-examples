@@ -4,6 +4,7 @@ from langgraph.graph.message import add_messages
 from langgraph.types import interrupt
 from langchain_openai import ChatOpenAI
 from langchain_core.tools import tool
+from langchain_core.messages import HumanMessage
 from langgraph.prebuilt import ToolNode, tools_condition
 import random
 
@@ -72,7 +73,16 @@ def ask_confirmation(state: State):
                 answer = msg.content
                 break
     decision = interrupt({"question": "Is this answer okay?", "answer": answer})
-    return {"confirmation": decision}
+    feedback_msg = (
+        "User rejected the previous answer. "
+        "You MUST call the `get_menu` tool again and base your answer strictly on its output. "
+        "Do NOT invent pizza names or prices. "
+        "Do not ask the user for clarification — just produce a revised answer."
+    )
+    return {
+        "confirmation": decision,
+        "messages": [HumanMessage(content=feedback_msg)],
+    }
 
 
 def route_after_confirmation(state: State):

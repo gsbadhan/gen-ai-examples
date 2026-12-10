@@ -1,4 +1,3 @@
-# main.py
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
@@ -8,7 +7,7 @@ import uuid
 from psycopg_pool import AsyncConnectionPool
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from langgraph.types import Command
-from langchain_core.messages import HumanMessage
+from langchain_core.messages import HumanMessage, AIMessage, ToolMessage
 from src.qa_agent import build_graph
 
 DATABASE_URL = "postgresql://localhost:5432/pizza_agent"
@@ -26,6 +25,7 @@ async def lifespan(app: FastAPI):
 
     checkpointer = AsyncPostgresSaver(pool)
     await checkpointer.setup()
+    app.state.checkpointer = checkpointer
 
     app.state.agent = build_graph(checkpointer)
     app.state.pool = pool
@@ -61,6 +61,7 @@ async def chat(request: ChatRequest):
     try:
         if request.resume:
             result = await agent.ainvoke(Command(resume=request.resume), config=config)
+            usage(result=result)
         else:
             if not request.message:
                 raise HTTPException(status_code=400, detail="message is required")
@@ -68,6 +69,7 @@ async def chat(request: ChatRequest):
                 {"messages": [HumanMessage(content=request.message)]},
                 config=config,
             )
+            usage(result=result)
 
         state = await agent.aget_state(config)
         if state.tasks and state.tasks[0].interrupts:
@@ -80,7 +82,8 @@ async def chat(request: ChatRequest):
         return ChatResponse(
             thread_id=thread_id,
             status="completed",
-            answer=result["messages"][-1].content,
+            answer=state.values.get("pending_answer", ""),
+            # answer=result["messages"][-1].content,
         )
 
     except HTTPException:
@@ -90,3 +93,50 @@ async def chat(request: ChatRequest):
 
         traceback.print_exc()
         raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/history")
+async def history(request: ChatRequest):
+    thread_id = request.thread_id
+    config = {"configurable": {"thread_id": thread_id}}
+
+    state = await app.state.agent.aget_state(config)
+
+    if not state or not state.values.get("messages"):
+        return {"thread_id": thread_id, "messages": []}
+
+    # Extract messages and convert to a readable format
+    history_messages = []
+    for msg in state.values["messages"]:
+        if isinstance(msg, HumanMessage):
+            role = "user"
+        elif isinstance(msg, AIMessage):
+            role = "assistant"
+        elif isinstance(msg, ToolMessage):
+            role = "tool"
+        else:
+            role = "unknown"
+
+        history_messages.append(
+            {
+                "role": role,
+                "content": msg.content,
+                "name": getattr(msg, "name", None),  # tool name (ToolMessage only)
+            }
+        )
+
+    return {"thread_id": thread_id, "messages": history_messages}
+
+
+def usage(result):
+    total_input = 0
+    total_output = 0
+    total_tokens = 0
+    for message in result["messages"]:
+        if hasattr(message, "usage_metadata") and message.usage_metadata:
+            total_input += message.usage_metadata.get("input_tokens", 0)
+            total_output += message.usage_metadata.get("output_tokens", 0)
+            total_tokens += message.usage_metadata.get("total_tokens", 0)
+    print(
+        f"LLM token usages: Input={total_input}, Output={total_output}, Total={total_tokens}"
+    )
